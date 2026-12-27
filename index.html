@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>誠心擲筊 — 3D 物理擲筊模擬器</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;600;700;900&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <!-- Full-viewport Three.js WebGL canvas container -->
+    <div id="canvas-container" aria-label="3D 擲筊場景"></div>
+
+    <!-- Non-blocking HUD Overlay -->
+    <div id="hud-root" class="hud-root" data-state="ready">
+      <!-- Top Bar -->
+      <header class="hud-topbar">
+        <div class="brand-badge">
+          <span class="brand-seal" aria-hidden="true">筊</span>
+          <div class="brand-text">
+            <h1 class="brand-title">誠心擲筊</h1>
+            <p class="brand-subtitle">臺灣傳統宮廟 · 物理模擬</p>
+          </div>
+        </div>
+
+        <nav class="topbar-actions" aria-label="功能列">
+          <button
+            id="btn-mute"
+            type="button"
+            class="hud-icon-btn"
+            aria-label="切換音效靜音"
+            aria-pressed="false"
+            title="切換音效"
+          >
+            <svg class="icon icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+            <svg class="icon icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <line x1="23" y1="9" x2="17" y2="15"></line>
+              <line x1="17" y1="9" x2="23" y2="15"></line>
+            </svg>
+            <span class="btn-label" id="mute-label">音效</span>
+          </button>
+
+          <button
+            id="btn-reset-cam"
+            type="button"
+            class="hud-icon-btn"
+            aria-label="視角復位"
+            title="視角復位"
+          >
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+              <polyline points="3 3 3 8 8 8"></polyline>
+            </svg>
+            <span class="btn-label">視角復位</span>
+          </button>
+
+          <button
+            id="btn-history"
+            type="button"
+            class="hud-icon-btn"
+            aria-label="開啟擲筊紀錄"
+            aria-expanded="false"
+            aria-controls="history-drawer"
+            title="擲筊紀錄"
+          >
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="8" y1="13" x2="16" y2="13"></line>
+              <line x1="8" y1="17" x2="13" y2="17"></line>
+            </svg>
+            <span class="btn-label">擲筊紀錄</span>
+            <span id="history-count-badge" class="count-badge" hidden>0</span>
+          </button>
+        </nav>
+      </header>
+
+      <!-- Result Reveal Card -->
+      <section
+        id="result-overlay"
+        class="result-overlay"
+        aria-live="polite"
+        aria-hidden="true"
+      >
+        <div class="result-card" id="result-card" data-outcome="sheng">
+          <button
+            id="btn-close-result"
+            type="button"
+            class="result-close-btn"
+            aria-label="關閉結果"
+            title="關閉"
+          >
+            ×
+          </button>
+
+          <div class="result-seal-wrap">
+            <div class="result-seal" id="result-seal">
+              <span class="result-seal-text" id="result-seal-text">聖筊</span>
+            </div>
+          </div>
+
+          <div class="result-body">
+            <p class="result-faces" id="result-faces">一陽一陰</p>
+            <h2 class="result-subtitle" id="result-subtitle">神明應允 · 諸事順遂</h2>
+            <p class="result-description" id="result-description"></p>
+            <p class="result-wish" id="result-wish" hidden></p>
+          </div>
+
+          <div class="result-actions">
+            <button id="btn-throw-again" type="button" class="btn-primary-gold">
+              再擲一次
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bottom Dock -->
+      <footer class="hud-dock">
+        <div class="wish-box">
+          <label for="wish-input" class="sr-only">默念心中所求之事（選填）</label>
+          <input
+            id="wish-input"
+            type="text"
+            class="wish-input"
+            maxlength="80"
+            autocomplete="off"
+            placeholder="默念心中所求之事（選填），例如：今年轉職是否順利？"
+          />
+          <button
+            id="btn-clear-wish"
+            type="button"
+            class="wish-clear-btn"
+            aria-label="清除祈願文字"
+            hidden
+          >
+            ×
+          </button>
+        </div>
+
+        <div class="throw-control">
+          <button
+            id="btn-throw"
+            type="button"
+            class="throw-btn"
+            aria-label="擲筊（點擊即擲，長按蓄力）"
+          >
+            <span class="throw-btn-bg" aria-hidden="true"></span>
+            <span class="throw-btn-charge-bar" aria-hidden="true">
+              <span id="charge-fill" class="throw-btn-charge-fill"></span>
+            </span>
+            <span class="throw-btn-content">
+              <span id="throw-btn-text" class="throw-btn-text">擲 筊</span>
+              <span id="charge-label" class="throw-btn-power" hidden>蓄力 0%</span>
+            </span>
+          </button>
+          <p class="throw-hint">點擊即擲 · 長按蓄力 · 空白鍵亦可</p>
+        </div>
+      </footer>
+    </div>
+
+    <!-- Slide-over History & Stats Drawer -->
+    <div id="history-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
+    <aside
+      id="history-drawer"
+      class="history-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="history-drawer-title"
+      aria-hidden="true"
+    >
+      <div class="drawer-header">
+        <h2 id="history-drawer-title" class="drawer-title">擲筊紀錄與統計</h2>
+        <button
+          id="btn-close-history"
+          type="button"
+          class="drawer-close-btn"
+          aria-label="關閉紀錄面板"
+        >
+          ×
+        </button>
+      </div>
+
+      <div class="drawer-content">
+        <!-- Summary Metrics -->
+        <div class="stats-summary">
+          <div class="stat-tile">
+            <span class="stat-value" id="stat-total">0</span>
+            <span class="stat-label">總擲筊數</span>
+          </div>
+          <div class="stat-tile stat-tile-accent">
+            <span class="stat-value" id="stat-current-streak">0</span>
+            <span class="stat-label">目前連聖</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-value" id="stat-best-streak">0</span>
+            <span class="stat-label">最高連聖</span>
+          </div>
+        </div>
+
+        <!-- Outcome Distribution -->
+        <div class="stats-distribution" aria-label="結果分布統計">
+          <div class="dist-row" data-outcome="sheng">
+            <div class="dist-meta">
+              <span class="dist-name">聖筊</span>
+              <span class="dist-numbers" id="dist-num-sheng">0 次 (0%)</span>
+            </div>
+            <div class="dist-track">
+              <div class="dist-fill dist-fill-sheng" id="dist-bar-sheng"></div>
+            </div>
+          </div>
+
+          <div class="dist-row" data-outcome="xiao">
+            <div class="dist-meta">
+              <span class="dist-name">笑筊</span>
+              <span class="dist-numbers" id="dist-num-xiao">0 次 (0%)</span>
+            </div>
+            <div class="dist-track">
+              <div class="dist-fill dist-fill-xiao" id="dist-bar-xiao"></div>
+            </div>
+          </div>
+
+          <div class="dist-row" data-outcome="yin">
+            <div class="dist-meta">
+              <span class="dist-name">陰筊</span>
+              <span class="dist-numbers" id="dist-num-yin">0 次 (0%)</span>
+            </div>
+            <div class="dist-track">
+              <div class="dist-fill dist-fill-yin" id="dist-bar-yin"></div>
+            </div>
+          </div>
+
+          <div class="dist-row" data-outcome="li">
+            <div class="dist-meta">
+              <span class="dist-name">立筊</span>
+              <span class="dist-numbers" id="dist-num-li">0 次 (0%)</span>
+            </div>
+            <div class="dist-track">
+              <div class="dist-fill dist-fill-li" id="dist-bar-li"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Chronological List -->
+        <div class="history-section">
+          <h3 class="history-section-title">歷史紀錄</h3>
+          <div id="history-empty" class="history-empty">
+            尚未有擲筊紀錄，請誠心祈願後擲筊。
+          </div>
+          <ul id="history-list" class="history-list"></ul>
+        </div>
+      </div>
+
+      <div class="drawer-footer">
+        <button id="btn-clear-history" type="button" class="btn-clear-history" disabled>
+          清空紀錄
+        </button>
+      </div>
+    </aside>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
