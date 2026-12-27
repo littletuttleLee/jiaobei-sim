@@ -1,4 +1,5 @@
 import type { BlockFace, ThrowOutcomeType, ThrowResult } from '../logic/OutcomeDetector';
+import type { HoldMode } from '../physics/PhysicsWorld';
 
 export interface HistoryEntry {
   id: string;
@@ -12,6 +13,7 @@ export interface HudCallbacks {
   onChargeChange: (charging: boolean, chargeLevel: number) => void;
   onResetCamera: () => void;
   onToggleMute: () => boolean;
+  onToggleHoldMode: () => HoldMode;
   onPrepareReady: () => void;
 }
 
@@ -28,6 +30,11 @@ const FACE_LABELS: Record<BlockFace, string> = {
   yang: '陽面（平）',
   yin: '陰面（凸）',
   standing: '側立',
+};
+
+const HOLD_MODE_LABELS: Record<HoldMode, string> = {
+  clasp: '對拿',
+  tray: '盤捧',
 };
 
 function getRequiredElement<T extends HTMLElement>(id: string): T {
@@ -73,6 +80,8 @@ export class HudController {
 
   // DOM references
   private readonly hudRoot: HTMLElement;
+  private readonly btnHoldMode: HTMLButtonElement;
+  private readonly holdModePill: HTMLElement;
   private readonly btnMute: HTMLButtonElement;
   private readonly muteLabel: HTMLElement;
   private readonly btnResetCam: HTMLButtonElement;
@@ -113,6 +122,8 @@ export class HudController {
     this.callbacks = callbacks;
 
     this.hudRoot = getRequiredElement<HTMLElement>('hud-root');
+    this.btnHoldMode = getRequiredElement<HTMLButtonElement>('btn-hold-mode');
+    this.holdModePill = getRequiredElement<HTMLElement>('hold-mode-pill');
     this.btnMute = getRequiredElement<HTMLButtonElement>('btn-mute');
     this.muteLabel = getRequiredElement<HTMLElement>('mute-label');
     this.btnResetCam = getRequiredElement<HTMLButtonElement>('btn-reset-cam');
@@ -232,8 +243,22 @@ export class HudController {
     this.muteLabel.textContent = muted ? '靜音' : '音效';
   }
 
+  public setHoldMode(mode: HoldMode): void {
+    this.btnHoldMode.dataset.holdMode = mode;
+    this.holdModePill.textContent = HOLD_MODE_LABELS[mode];
+    this.btnHoldMode.title =
+      mode === 'clasp'
+        ? '目前：筊對著拿（點擊切換為盤上捧筊）'
+        : '目前：盤上捧筊（點擊切換為筊對著拿）';
+  }
+
   private bindEvents(): void {
     // Top bar controls
+    this.btnHoldMode.addEventListener('click', () => {
+      const nextMode = this.callbacks.onToggleHoldMode();
+      this.setHoldMode(nextMode);
+    });
+
     this.btnMute.addEventListener('click', () => {
       const muted = this.callbacks.onToggleMute();
       this.setMuted(muted);

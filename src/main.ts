@@ -1,15 +1,38 @@
 import './style.css';
 import { createJiaobeiAssets } from './geometry/JiaobeiGeometry';
 import { TempleScene } from './scene/TempleScene';
-import { PhysicsWorld, type BodyTransform } from './physics/PhysicsWorld';
+import { PhysicsWorld, type BodyTransform, type HoldMode } from './physics/PhysicsWorld';
 import { evaluateThrow, type ThrowResult } from './logic/OutcomeDetector';
 import { WoodAudioEngine } from './audio/WoodAudioEngine';
 import { HudController } from './ui/HudController';
 
 type AppState = 'ready' | 'charging' | 'throwing' | 'settled';
 
+const HOLD_MODE_STORAGE_KEY = 'jiaobei_hold_mode_v1';
+
+function loadHoldMode(): HoldMode {
+  try {
+    const saved = window.localStorage.getItem(HOLD_MODE_STORAGE_KEY);
+    if (saved === 'clasp' || saved === 'tray') {
+      return saved;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'clasp';
+}
+
+function saveHoldMode(mode: HoldMode): void {
+  try {
+    window.localStorage.setItem(HOLD_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 interface JiaobeiDebugHook {
   getState: () => AppState;
+  getHoldMode: () => HoldMode;
   getChargeLevel: () => number;
   getLastResult: () => ThrowResult | null;
   getTransforms: () => [BodyTransform, BodyTransform];
@@ -93,6 +116,7 @@ async function bootstrap(): Promise<void> {
     });
 
     let state: AppState = 'ready';
+    let holdMode: HoldMode = loadHoldMode();
     let chargeLevel = 0;
     let lastResult: ThrowResult | null = null;
 
@@ -114,8 +138,9 @@ async function bootstrap(): Promise<void> {
         lastResult = null;
         state = 'throwing';
         hud.setState('throwing');
+        activeScene.syncTray(false, activePhysics.getTrayTransform());
         activeScene.setThrowingCamera();
-        activePhysics.throwBlocks(power);
+        activePhysics.throwBlocks(power, holdMode);
       },
       onPrepareReady() {
         hud.hideResult();
@@ -132,16 +157,31 @@ async function bootstrap(): Promise<void> {
         audio.setMuted(nextMuted);
         return nextMuted;
       },
+      onToggleHoldMode() {
+        holdMode = holdMode === 'clasp' ? 'tray' : 'clasp';
+        saveHoldMode(holdMode);
+        if (state === 'settled') {
+          hud.hideResult();
+          chargeLevel = 0;
+          state = 'ready';
+          hud.setState('ready');
+          activeScene.resetCamera();
+        }
+        return holdMode;
+      },
     });
 
-    // Initial cupped ready pose
-    activePhysics.setReadyPose(0, 0);
+    // Initial ready pose
+    activePhysics.setReadyPose(0, 0, holdMode);
     activeScene.syncBlocks(activePhysics.getTransforms());
+    activeScene.syncTray(holdMode === 'tray', activePhysics.getTrayTransform());
     hud.setMuted(audio.isMuted());
+    hud.setHoldMode(holdMode);
 
     // Lightweight read-only debug hook for verification
     window.__jiaobeiDebug = {
       getState: () => state,
+      getHoldMode: () => holdMode,
       getChargeLevel: () => chargeLevel,
       getLastResult: () => lastResult,
       getTransforms: () => activePhysics.getTransforms(),
@@ -156,13 +196,15 @@ async function bootstrap(): Promise<void> {
       const elapsedSec = (now - startTime) / 1000;
 
       if (state === 'ready' || state === 'charging') {
-        activePhysics.setReadyPose(elapsedSec, state === 'charging' ? chargeLevel : 0);
+        activePhysics.setReadyPose(elapsedSec, state === 'charging' ? chargeLevel : 0, holdMode);
         activeScene.syncBlocks(activePhysics.getTransforms());
+        activeScene.syncTray(holdMode === 'tray', activePhysics.getTrayTransform());
         activeScene.update(dt, elapsedSec);
       } else if (state === 'throwing') {
         activePhysics.step(dt);
         const transforms = activePhysics.getTransforms();
         activeScene.syncBlocks(transforms);
+        activeScene.syncTray(false, activePhysics.getTrayTransform());
         activeScene.update(dt, elapsedSec);
 
         if (activePhysics.isSettled()) {
@@ -174,6 +216,7 @@ async function bootstrap(): Promise<void> {
           activeScene.focusOnBlocks(transforms);
         }
       } else {
+        activeScene.syncTray(false, activePhysics.getTrayTransform());
         activeScene.update(dt, elapsedSec);
       }
 

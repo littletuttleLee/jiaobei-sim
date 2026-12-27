@@ -265,6 +265,7 @@ export class TempleScene {
   private readonly controls: OrbitControls;
 
   private readonly blockMeshes: [THREE.Mesh, THREE.Mesh];
+  private readonly trayGroup: THREE.Group;
   private readonly candles: CandleRig[] = [];
 
   private readonly smokePoints: THREE.Points;
@@ -361,6 +362,11 @@ export class TempleScene {
 
     this.scene.add(meshA, meshB);
     this.blockMeshes = [meshA, meshB];
+
+    // 7b. Traditional Temple Offering Tray (used in 'tray' hold mode)
+    this.trayGroup = this.createOfferingTray();
+    this.trayGroup.visible = false;
+    this.scene.add(this.trayGroup);
 
     // 8. Responsive resizing
     this.onWindowResize = () => this.handleResize();
@@ -651,6 +657,72 @@ export class TempleScene {
     return { points, positions, baseX, baseZ, speeds, phases };
   }
 
+  private createOfferingTray(): THREE.Group {
+    const group = new THREE.Group();
+
+    // Shallow lacquered wooden offering dish profile (flat inner floor at y = 0.024, flared rim to y = 0.098, R = 0.86)
+    const profile = [
+      new THREE.Vector2(0.0, -0.028),
+      new THREE.Vector2(0.54, -0.028),
+      new THREE.Vector2(0.58, -0.044), // subtle foot ring
+      new THREE.Vector2(0.64, -0.044),
+      new THREE.Vector2(0.68, -0.018),
+      new THREE.Vector2(0.77, 0.015),
+      new THREE.Vector2(0.84, 0.068),
+      new THREE.Vector2(0.865, 0.096),
+      new THREE.Vector2(0.84, 0.104),
+      new THREE.Vector2(0.805, 0.094),
+      new THREE.Vector2(0.735, 0.036),
+      new THREE.Vector2(0.66, 0.024),
+      new THREE.Vector2(0.0, 0.024),
+    ];
+
+    const dishGeo = new THREE.LatheGeometry(profile, 64);
+    const dishMat = new THREE.MeshStandardMaterial({
+      color: 0x3b150e,
+      roughness: 0.34,
+      metalness: 0.08,
+    });
+    const dishMesh = new THREE.Mesh(dishGeo, dishMat);
+    dishMesh.castShadow = true;
+    dishMesh.receiveShadow = true;
+
+    // Inner crimson brocade-lacquer circular liner pad sitting flush at y = 0.0248
+    const padGeo = new THREE.CircleGeometry(0.665, 64);
+    const padMat = new THREE.MeshStandardMaterial({
+      color: 0x5c1816,
+      roughness: 0.62,
+      metalness: 0.04,
+    });
+    const padMesh = new THREE.Mesh(padGeo, padMat);
+    padMesh.rotation.x = -Math.PI / 2;
+    padMesh.position.y = 0.0248;
+    padMesh.receiveShadow = true;
+
+    // Aged-gold rim trim rings (outer lip + inner liner border)
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xd4a359,
+      roughness: 0.28,
+      metalness: 0.82,
+    });
+    const outerRimGeo = new THREE.TorusGeometry(0.842, 0.011, 12, 72);
+    const outerRimMesh = new THREE.Mesh(outerRimGeo, goldMat);
+    outerRimMesh.rotation.x = Math.PI / 2;
+    outerRimMesh.position.y = 0.101;
+    outerRimMesh.castShadow = true;
+
+    const innerRingGeo = new THREE.TorusGeometry(0.655, 0.006, 10, 64);
+    const innerRingMesh = new THREE.Mesh(innerRingGeo, goldMat);
+    innerRingMesh.rotation.x = Math.PI / 2;
+    innerRingMesh.position.y = 0.0265;
+
+    this.ownedGeometries.push(dishGeo, padGeo, outerRimGeo, innerRingGeo);
+    this.ownedMaterials.push(dishMat, padMat, goldMat);
+
+    group.add(dishMesh, padMesh, outerRimMesh, innerRingMesh);
+    return group;
+  }
+
   public syncBlocks(transforms: [BodyTransform, BodyTransform]): void {
     for (let i = 0; i < 2; i++) {
       const mesh = this.blockMeshes[i];
@@ -658,6 +730,18 @@ export class TempleScene {
       mesh.position.set(t.position.x, t.position.y, t.position.z);
       mesh.quaternion.set(t.quaternion.x, t.quaternion.y, t.quaternion.z, t.quaternion.w);
     }
+  }
+
+  public syncTray(visible: boolean, transform: BodyTransform): void {
+    this.trayGroup.visible = visible;
+    if (!visible) return;
+    this.trayGroup.position.set(transform.position.x, transform.position.y, transform.position.z);
+    this.trayGroup.quaternion.set(
+      transform.quaternion.x,
+      transform.quaternion.y,
+      transform.quaternion.z,
+      transform.quaternion.w,
+    );
   }
 
   public focusOnBlocks(transforms: [BodyTransform, BodyTransform]): void {

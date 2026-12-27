@@ -1,5 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 
+export type HoldMode = 'clasp' | 'tray';
+
 export interface BodyTransform {
   position: { x: number; y: number; z: number };
   quaternion: { x: number; y: number; z: number; w: number };
@@ -21,6 +23,9 @@ const LINEAR_SETTLE_SPEED = 0.04;
 const ANGULAR_SETTLE_SPEED = 0.12;
 const IMPACT_MIN_INTENSITY = 0.04;
 
+// Jiaobei flat face sits at local y = -0.055
+const BLOCK_FLAT_OFFSET_Y = 0.055;
+
 interface Quat {
   x: number;
   y: number;
@@ -41,6 +46,29 @@ function eulerXYZToQuat(rx: number, ry: number, rz: number): Quat {
     y: cx * sy * cz - sx * cy * sz,
     z: cx * cy * sz + sx * sy * cz,
     w: cx * cy * cz - sx * sy * sz,
+  };
+}
+
+function mulQuat(a: Quat, b: Quat): Quat {
+  return {
+    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+  };
+}
+
+function rotateVecByQuat(
+  v: { x: number; y: number; z: number },
+  q: Quat,
+): { x: number; y: number; z: number } {
+  const tx = 2 * (q.y * v.z - q.z * v.y);
+  const ty = 2 * (q.z * v.x - q.x * v.z);
+  const tz = 2 * (q.x * v.y - q.y * v.x);
+  return {
+    x: v.x + q.w * tx + (q.y * tz - q.z * ty),
+    y: v.y + q.w * ty + (q.z * tx - q.x * tz),
+    z: v.z + q.w * tz + (q.x * ty - q.y * tx),
   };
 }
 
@@ -67,6 +95,11 @@ export class PhysicsWorld {
   private throwElapsed = 0;
   private stillElapsed = 0;
   private disposed = false;
+  private currentHoldMode: HoldMode = 'clasp';
+  private trayTransform: BodyTransform = {
+    position: { x: 0, y: 1.48, z: 1.15 },
+    quaternion: { x: 0, y: 0, z: 0, w: 1 },
+  };
 
   private constructor(
     world: RAPIER.World,
@@ -123,7 +156,7 @@ export class PhysicsWorld {
     const colliderToBlock = new Map<number, 0 | 1>();
 
     const createBlockBody = (index: 0 | 1): RAPIER.RigidBody => {
-      const startX = index === 0 ? -0.26 : 0.26;
+      const startX = index === 0 ? -0.064 : 0.064;
       const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(startX, 1.65, 1.15)
         .setLinearDamping(0.12)
@@ -168,7 +201,7 @@ export class PhysicsWorld {
       [body0, body1],
       colliderToBlock,
     );
-    instance.setReadyPose(0, 0);
+    instance.setReadyPose(0, 0, 'clasp');
     return instance;
   }
 
@@ -176,53 +209,124 @@ export class PhysicsWorld {
     this.onImpact = cb;
   }
 
-  setReadyPose(timeSec: number, chargeLevel: number): void {
+  getTrayTransform(): BodyTransform {
+    return {
+      position: { ...this.trayTransform.position },
+      quaternion: { ...this.trayTransform.quaternion },
+    };
+  }
+
+  setReadyPose(timeSec: number, chargeLevel: number, mode: HoldMode = this.currentHoldMode): void {
     if (this.disposed) return;
 
+    this.currentHoldMode = mode;
     const charge = Math.max(0, Math.min(1, chargeLevel));
     this.isThrowing = false;
     this.settled = false;
     this.throwElapsed = 0;
     this.stillElapsed = 0;
 
-    const bobY = Math.sin(timeSec * 2.4) * 0.032;
-    const dipY = -charge * 0.08;
+    const bobY = Math.sin(timeSec * 2.4) * 0.028;
+    const dipY = -charge * 0.09;
     const pullbackZ = charge * 0.22;
 
-    const shakeAmp = charge * charge * 0.018;
+    const shakeAmp = charge * charge * 0.016;
     const shakeX = Math.sin(timeSec * 43.0) * shakeAmp;
     const shakeY = Math.cos(timeSec * 51.0) * shakeAmp;
     const shakeZ = Math.sin(timeSec * 37.0) * shakeAmp * 0.6;
 
-    const swayRoll = Math.sin(timeSec * 1.6) * 0.035;
-    const spreadX = 0.24 - charge * 0.03;
+    const poses: Array<{ pos: { x: number; y: number; z: number }; rot: Quat }> = [];
 
-    const poses: Array<{ pos: { x: number; y: number; z: number }; rot: Quat }> = [
-      {
-        pos: {
-          x: -spreadX + shakeX,
-          y: 1.65 + bobY + dipY + shakeY,
-          z: 1.15 + pullbackZ + shakeZ,
+    if (mode === 'clasp') {
+      // 「筊對著拿」: both blocks vertical, flat faces pressed facing each other, domed backs outward left/right
+      const center = {
+        x: shakeX,
+        y: 1.62 + bobY + dipY + shakeY,
+        z: 1.05 + pullbackZ + shakeZ,
+      };
+      const swayZ = Math.sin(timeSec * 1.5) * 0.03;
+      // Gentle forward tilt & slight yaw so the viewer clearly sees both domed faces and the center seam
+      const groupRot = eulerXYZToQuat(-0.22 + charge * 0.14, 0.22 + swayZ, swayZ * 0.6);
+      const halfGap = 0.064 - charge * 0.005;
+
+      const localLeftPos = { x: -halfGap, y: 0, z: 0 };
+      const localRightPos = { x: halfGap, y: 0, z: 0 };
+      const worldLeftOff = rotateVecByQuat(localLeftPos, groupRot);
+      const worldRightOff = rotateVecByQuat(localRightPos, groupRot);
+
+      // Left block: Rz(+pi/2) -> length along +Y, flat face normal (-Y) -> +X (toward center), dome (+Y) -> -X (outward)
+      // Right block: Rz(-pi/2) -> length along -Y, flat face normal (-Y) -> -X (toward center), dome (+Y) -> +X (outward)
+      const leftLocalRot = eulerXYZToQuat(0, 0, Math.PI * 0.5);
+      const rightLocalRot = eulerXYZToQuat(0, 0, -Math.PI * 0.5);
+
+      poses.push(
+        {
+          pos: {
+            x: center.x + worldLeftOff.x,
+            y: center.y + worldLeftOff.y,
+            z: center.z + worldLeftOff.z,
+          },
+          rot: mulQuat(groupRot, leftLocalRot),
         },
-        rot: eulerXYZToQuat(
-          0.22 + charge * 0.16,
-          0.2 + swayRoll,
-          -0.48 - charge * 0.1,
-        ),
-      },
-      {
-        pos: {
-          x: spreadX - shakeX * 0.85,
-          y: 1.65 + bobY + dipY - shakeY * 0.75,
-          z: 1.15 + pullbackZ - shakeZ * 0.75,
+        {
+          pos: {
+            x: center.x + worldRightOff.x,
+            y: center.y + worldRightOff.y,
+            z: center.z + worldRightOff.z,
+          },
+          rot: mulQuat(groupRot, rightLocalRot),
         },
-        rot: eulerXYZToQuat(
-          0.22 + charge * 0.16,
-          -0.2 - swayRoll,
-          0.48 + charge * 0.1,
-        ),
-      },
-    ];
+      );
+    } else {
+      // 「盤上捧筊」: wooden offering tray holding both Jiaobei flat-side down, dome-side up,
+      // side-by-side in "( )" crescent arrangement (concave inner arcs facing each other)
+      const trayCenter = {
+        x: shakeX,
+        y: 1.44 + bobY + dipY + shakeY,
+        z: 1.02 + pullbackZ + shakeZ,
+      };
+      const swayRoll = Math.sin(timeSec * 1.5) * 0.025;
+      // Slight tilt toward viewer so the tray dish and both red crescents display clearly
+      const trayRot = eulerXYZToQuat(0.18 + charge * 0.14, 0, swayRoll);
+
+      this.trayTransform = {
+        position: trayCenter,
+        quaternion: trayRot,
+      };
+
+      // Tray inner surface sits at local y = 0.024 above tray origin
+      const blockLocalY = 0.024 + BLOCK_FLAT_OFFSET_Y;
+      const sideOffset = 0.27;
+
+      const localLeftPos = { x: -sideOffset, y: blockLocalY, z: 0 };
+      const localRightPos = { x: sideOffset, y: blockLocalY, z: 0 };
+      const worldLeftOff = rotateVecByQuat(localLeftPos, trayRot);
+      const worldRightOff = rotateVecByQuat(localRightPos, trayRot);
+
+      // Left block: Ry(-pi/2) -> length along Z, dome UP (+Y), outer arc LEFT (-X), inner concave RIGHT (+X)
+      // Right block: Ry(+pi/2) -> length along Z, dome UP (+Y), outer arc RIGHT (+X), inner concave LEFT (-X)
+      const leftLocalRot = eulerXYZToQuat(0, -Math.PI * 0.5 + 0.05, 0);
+      const rightLocalRot = eulerXYZToQuat(0, Math.PI * 0.5 - 0.05, 0);
+
+      poses.push(
+        {
+          pos: {
+            x: trayCenter.x + worldLeftOff.x,
+            y: trayCenter.y + worldLeftOff.y,
+            z: trayCenter.z + worldLeftOff.z,
+          },
+          rot: mulQuat(trayRot, leftLocalRot),
+        },
+        {
+          pos: {
+            x: trayCenter.x + worldRightOff.x,
+            y: trayCenter.y + worldRightOff.y,
+            z: trayCenter.z + worldRightOff.z,
+          },
+          rot: mulQuat(trayRot, rightLocalRot),
+        },
+      );
+    }
 
     for (let i = 0; i < 2; i++) {
       const body = this.bodies[i];
@@ -238,14 +342,18 @@ export class PhysicsWorld {
     }
   }
 
-  throwBlocks(power: number): void {
+  throwBlocks(power: number, mode: HoldMode = this.currentHoldMode): void {
     if (this.disposed) return;
 
+    this.currentHoldMode = mode;
     const p = Math.max(0, Math.min(1, power));
     this.isThrowing = true;
     this.settled = false;
     this.throwElapsed = 0;
     this.stillElapsed = 0;
+
+    const launchSpreadX = 0.26;
+    const launchY = mode === 'clasp' ? 1.65 : 1.54;
 
     for (let i = 0; i < 2; i++) {
       const body = this.bodies[i];
@@ -256,9 +364,9 @@ export class PhysicsWorld {
       }
 
       const pos = {
-        x: side * 0.26 + randRange(-0.035, 0.035),
-        y: 1.65 + randRange(-0.03, 0.04),
-        z: 1.05 + randRange(-0.04, 0.04),
+        x: side * launchSpreadX + randRange(-0.03, 0.03),
+        y: launchY + randRange(-0.03, 0.04),
+        z: 1.02 + randRange(-0.04, 0.04),
       };
 
       // Randomize initial orientation fully so flat-up vs dome-up has no start bias
@@ -273,12 +381,12 @@ export class PhysicsWorld {
       body.setRotation(rot, true);
 
       // Natural upward & forward arc scaled by throw power
-      const vx = side * randRange(-0.22, 0.52) + randRange(-0.28, 0.28);
-      const vy = 2.6 + p * 3.2 + randRange(-0.3, 0.4);
+      const vx = side * randRange(0.05, 0.55) + randRange(-0.24, 0.24);
+      const vy = 2.7 + p * 3.1 + randRange(-0.3, 0.4);
       const vz = -(1.45 + p * 2.15 + randRange(-0.35, 0.35));
 
       // Vigorous tumble & spin around all axes
-      const spinScale = 0.75 + p * 0.75;
+      const spinScale = 0.78 + p * 0.75;
       const wx = randSign() * randRange(5.5, 11.5) * spinScale;
       const wy = randRange(-9.5, 9.5) * spinScale;
       const wz = randSign() * randRange(4.8, 10.5) * spinScale;
