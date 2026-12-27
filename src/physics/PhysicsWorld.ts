@@ -352,44 +352,28 @@ export class PhysicsWorld {
     this.throwElapsed = 0;
     this.stillElapsed = 0;
 
-    const launchSpreadX = 0.26;
-    const launchY = mode === 'clasp' ? 1.65 : 1.54;
-
     for (let i = 0; i < 2; i++) {
       const body = this.bodies[i];
       const side = i === 0 ? -1 : 1;
 
+      // Preserve the exact held position and orientation — no teleporting or angle snapping
       if (body.bodyType() !== RAPIER.RigidBodyType.Dynamic) {
         body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
       }
 
-      const pos = {
-        x: side * launchSpreadX + randRange(-0.03, 0.03),
-        y: launchY + randRange(-0.03, 0.04),
-        z: 1.02 + randRange(-0.04, 0.04),
-      };
+      // Natural upward & forward toss from the held pose, scaled by charge power
+      const vx =
+        mode === 'clasp'
+          ? side * randRange(0.32, 0.72) + randRange(-0.18, 0.18)
+          : side * randRange(0.08, 0.48) + randRange(-0.22, 0.22);
+      const vy = 3.3 + p * 3.1 + randRange(-0.35, 0.4);
+      const vz = -(1.35 + p * 2.0 + randRange(-0.3, 0.3));
 
-      // Randomize initial orientation fully so flat-up vs dome-up has no start bias
-      const baseFlip = Math.random() < 0.5 ? 0 : Math.PI;
-      const rot = eulerXYZToQuat(
-        baseFlip + randRange(-0.75, 0.75),
-        randRange(-Math.PI, Math.PI),
-        randRange(-0.75, 0.75),
-      );
-
-      body.setTranslation(pos, true);
-      body.setRotation(rot, true);
-
-      // Natural upward & forward arc scaled by throw power
-      const vx = side * randRange(0.05, 0.55) + randRange(-0.24, 0.24);
-      const vy = 2.7 + p * 3.1 + randRange(-0.3, 0.4);
-      const vz = -(1.45 + p * 2.15 + randRange(-0.35, 0.35));
-
-      // Vigorous tumble & spin around all axes
-      const spinScale = 0.78 + p * 0.75;
-      const wx = randSign() * randRange(5.5, 11.5) * spinScale;
-      const wy = randRange(-9.5, 9.5) * spinScale;
-      const wz = randSign() * randRange(4.8, 10.5) * spinScale;
+      // Natural release spin so blocks tumble organically in midair and land purely by physics
+      const spinScale = 0.78 + p * 0.72;
+      const wx = randSign() * randRange(5.8, 12.5) * spinScale;
+      const wy = randRange(-7.5, 7.5) * spinScale;
+      const wz = randSign() * randRange(5.2, 11.5) * spinScale;
 
       body.setLinvel({ x: vx, y: vy, z: vz }, true);
       body.setAngvel({ x: wx, y: wy, z: wz }, true);

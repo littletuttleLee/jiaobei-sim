@@ -65,11 +65,27 @@ describe('PhysicsWorld headless Rapier3D simulation', () => {
 
       try {
         for (let i = 0; i < NUM_THROWS; i++) {
+          const mode = i % 2 === 0 ? 'clasp' : 'tray';
           const power = 0.2 + (0.8 * i) / (NUM_THROWS - 1);
           const floorBefore = floorImpacts;
 
-          physics.throwBlocks(power);
+          physics.setReadyPose(i * 0.13, power * 0.5, mode);
+          const beforeThrow = physics.getTransforms();
+
+          physics.throwBlocks(power, mode);
           expect(physics.isSettled()).toBe(false);
+
+          // 0. Exact pose continuity on launch: no teleporting or angle snapping
+          const atThrow = physics.getTransforms();
+          for (let b = 0; b < 2; b++) {
+            expect(atThrow[b].position.x).toBeCloseTo(beforeThrow[b].position.x, 5);
+            expect(atThrow[b].position.y).toBeCloseTo(beforeThrow[b].position.y, 5);
+            expect(atThrow[b].position.z).toBeCloseTo(beforeThrow[b].position.z, 5);
+            expect(atThrow[b].quaternion.x).toBeCloseTo(beforeThrow[b].quaternion.x, 5);
+            expect(atThrow[b].quaternion.y).toBeCloseTo(beforeThrow[b].quaternion.y, 5);
+            expect(atThrow[b].quaternion.z).toBeCloseTo(beforeThrow[b].quaternion.z, 5);
+            expect(atThrow[b].quaternion.w).toBeCloseTo(beforeThrow[b].quaternion.w, 5);
+          }
 
           let steps = 0;
           while (!physics.isSettled() && steps < MAX_STEPS) {
@@ -105,7 +121,7 @@ describe('PhysicsWorld headless Rapier3D simulation', () => {
       }
 
       console.info(
-        `[PhysicsWorld.test] ${NUM_THROWS} throws | Outcomes: 聖筊=${outcomeCounts.sheng}, 笑筊=${outcomeCounts.xiao}, 陰筊=${outcomeCounts.yin}, 立筊=${outcomeCounts.li} | Faces: yang=${faceCounts.yang}, yin=${faceCounts.yin}, standing=${faceCounts.standing} | Impacts: floor=${floorImpacts}, pair=${pairImpacts}`,
+        `[PhysicsWorld.test] ${NUM_THROWS} throws (clasp+tray) | Outcomes: 聖筊=${outcomeCounts.sheng}, 笑筊=${outcomeCounts.xiao}, 陰筊=${outcomeCounts.yin}, 立筊=${outcomeCounts.li} | Faces: yang=${faceCounts.yang}, yin=${faceCounts.yin}, standing=${faceCounts.standing} | Impacts: floor=${floorImpacts}, pair=${pairImpacts}`,
       );
 
       // 2. Floor impact events fired across throws

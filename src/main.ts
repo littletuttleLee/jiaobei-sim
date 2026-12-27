@@ -147,6 +147,9 @@ async function bootstrap(): Promise<void> {
         chargeLevel = 0;
         state = 'ready';
         hud.setState('ready');
+        activePhysics.setReadyPose(0, 0, holdMode);
+        activeScene.syncBlocks(activePhysics.getTransforms());
+        activeScene.syncTray(holdMode === 'tray', activePhysics.getTrayTransform());
         activeScene.resetCamera();
       },
       onResetCamera() {
